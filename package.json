@@ -1,6 +1,6 @@
 {
   "name": "apartment-maintenance",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "private": true,
   "description": "Apartment maintenance tracker (offline, single phone, Google Drive backup)",
   "dependencies": {
@@ -8,6 +8,7 @@
     "@capacitor/cli": "^7.0.0",
     "@capacitor/core": "^7.0.0",
     "@capacitor/filesystem": "^7.0.0",
+    "@aparajita/capacitor-biometric-auth": "^9.0.0",
     "@capacitor/share": "^7.0.0"
   },
   "devDependencies": {

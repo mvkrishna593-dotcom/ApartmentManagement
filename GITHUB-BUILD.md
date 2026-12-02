@@ -27,3 +27,10 @@ Back up from the side menu before updating. The app version number is set from t
 
 ## If the build fails
 Open the failed run in the Actions tab, copy the red error text and send it to Claude.
+
+## Notes on the app lock
+- PIN lock works everywhere. Fingerprint / face needs the installed app (not the browser preview)
+  and a fingerprint or face already set up in the phone settings.
+- If the build fails at `npm install` on the biometric package, send the error text to Claude.
+- The PIN is stored only on the phone and is not part of backups. If it is forgotten, reinstall
+  the app and use Restore with the latest backup file.

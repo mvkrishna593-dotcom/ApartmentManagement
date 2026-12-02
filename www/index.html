@@ -72,6 +72,16 @@ h2{font-size:16px;margin:0 0 10px}
 .cat{border:1px solid var(--line);border-radius:999px;padding:8px 14px;font:inherit;font-size:13px;font-weight:600;color:var(--mute);background:linear-gradient(145deg,#222d35,#161e24);box-shadow:0 3px 8px rgba(0,0,0,.4)}
 .cat.on{color:#fff;border-color:transparent;background:linear-gradient(135deg,#58d9b5,#17493d);text-shadow:0 1px 2px rgba(0,0,0,.5)}
 .cat.add{color:var(--ac);border-style:dashed}
+#lockScr{position:fixed;inset:0;z-index:100;background:radial-gradient(circle at 50% 0%,#1d4a42,#0f1417 60%);display:flex;flex-direction:column;align-items:center;justify-content:center;padding:20px}
+#lockScr .dots{display:flex;gap:14px;margin:18px 0 8px;min-height:18px}
+#lockScr .dot{width:16px;height:16px;border-radius:50%;border:2px solid var(--ac);transition:.15s}
+#lockScr .dot.f{background:var(--ac)}
+#lockScr .pad{display:grid;grid-template-columns:repeat(3,76px);gap:14px;margin-top:20px}
+#lockScr .k{width:76px;height:76px;border-radius:50%;border:1px solid var(--line);background:linear-gradient(145deg,#26323b,#171f25);color:var(--ink);font-size:26px;font-weight:600;box-shadow:0 4px 10px rgba(0,0,0,.45)}
+#lockScr .k:active{background:linear-gradient(135deg,#58d9b5,#17493d)}
+.shake{animation:shk .35s}
+@keyframes shk{20%{transform:translateX(-10px)}40%{transform:translateX(10px)}60%{transform:translateX(-6px)}80%{transform:translateX(6px)}}
+.btns{flex-wrap:wrap}
 textarea{resize:vertical}
 a.lnk{color:var(--ac);text-decoration:none}
 </style>
@@ -107,7 +117,7 @@ function toast(t){const e=h('div',{class:'toast'},t);document.body.append(e);set
 const sum=a=>a.reduce((x,y)=>x+(+y.amount||0),0);
 
 /* ---------- state ---------- */
-const APP_VERSION='1.1.0';
+const APP_VERSION='1.2.0';
 const CATS=['Lift maintenance','General electricity','Watchman','Bulb replacement','Repairs / other'];
 const KEY='apt_maint_v1';
 let mem=null;
@@ -131,9 +141,9 @@ function openForm(title,fields,vals,onSave){
   fields.forEach(f=>{let el;
     if(f.type==='select'){el=h('select',{},f.options.map(o=>h('option',{value:o},o)),f.addNew?h('option',{value:'__new__'},'➕ Add new category…'):null);el.value=vals[f.k]!=null?vals[f.k]:f.options[0];
       if(f.addNew){const ni=h('input',{placeholder:'New category name',style:'display:none;margin-top:8px'});inp[f.k+'_new']=ni;el.onchange=()=>{ni.style.display=el.value==='__new__'?'block':'none';if(el.value==='__new__')ni.focus();};inp[f.k]=el;body.append(h('label',{},f.label),el,ni);return;}}
-    else{el=h('input',{type:f.type||'text',placeholder:f.ph||''});if(vals[f.k]!=null)el.value=vals[f.k];if(f.type==='number')el.inputMode='decimal';if(f.type==='tel')el.inputMode='tel';}
+    else{el=h('input',{type:f.type||'text',placeholder:f.ph||''});if(vals[f.k]!=null)el.value=vals[f.k];if(f.type==='number')el.inputMode='decimal';if(f.type==='tel')el.inputMode='tel';if(f.type==='password'){el.inputMode='numeric';el.maxLength=6;el.autocomplete='off';}}
     inp[f.k]=el;body.append(h('label',{},f.label),el);});
-  modal(title,body,[{t:'Cancel',sec:1},{t:'Save',fn:close=>{const v={};for(const k in inp)v[k]=inp[k].value.trim();if(onSave(v)!==false)close();}}]);
+  modal(title,body,[{t:'Cancel',sec:1},{t:'Save',fn:close=>{const v={};for(const k in inp)v[k]=inp[k].value.trim();const r=onSave(v);if(r&&r.then){r.then(x=>{if(x!==false)close();});}else if(r!==false)close();}}]);
 }
 function confirmBox(msg,yes){modal('Please confirm',h('p',{},msg),[{t:'Cancel',sec:1},{t:'Delete',fn:c=>{yes();c();}}]);}
 const actions=(onEdit,onDel)=>h('div',{class:'act'},h('button',{class:'ic','aria-label':'Edit',html:PEN,onclick:onEdit}),h('button',{class:'ic del','aria-label':'Delete',html:BIN,onclick:onDel}));
@@ -213,6 +223,65 @@ function openPreview(){
   const m=model(cur.month);
   modal('Preview – PDF report',previewEl(m),[{t:'Close',sec:1},{t:'Share / Save PDF',fn:()=>deliver('Maintenance-'+m.month+'.pdf','application/pdf',buildPDF(m))}]);
 }
+function blockOf(f){return ((f.id||'').match(/^[A-Za-z]+/)||['Other'])[0].toUpperCase();}
+function resModel(ph){
+  const bl={};flatsSorted().forEach(f=>{const b=blockOf(f);(bl[b]=bl[b]||{owners:[],tenants:[]})[f.type==='Tenant'?'tenants':'owners'].push(f);});
+  const blocks=Object.keys(bl).sort().map(n=>({name:n,owners:bl[n].owners,tenants:bl[n].tenants}));
+  return{apt:S.settings.apt,ph,date:today(),blocks,total:S.flats.length,owners:S.flats.filter(f=>f.type!=='Tenant').length,tenants:S.flats.filter(f=>f.type==='Tenant').length,by:S.profile.name+' ('+S.profile.role+')'};
+}
+function makePdf(){
+  const W=595,H=842,M=40,pages=[];let ops;const st={y:0};
+  const clean=s=>String(s).replace(/[^\x20-\x7e]/g,'?').replace(/\\/g,'\\\\').replace(/\(/g,'\\(').replace(/\)/g,'\\)');
+  const col=c=>c.map(v=>(v/255).toFixed(3)).join(' ');
+  const np=()=>{ops=[];pages.push(ops);st.y=H-M;};
+  const tx=(x,yy,s,sz,b,c)=>ops.push('BT /F'+(b?2:1)+' '+sz+' Tf '+col(c||[26,26,26])+' rg '+x.toFixed(1)+' '+yy.toFixed(1)+' Td ('+clean(s)+') Tj ET');
+  const rc=(x,yy,w,hh,c)=>ops.push(col(c)+' rg '+x+' '+yy.toFixed(1)+' '+w+' '+hh+' re f');
+  const need=n=>{if(st.y-n<M+20)np();};
+  np();
+  const finish=()=>{let out='%PDF-1.4\n';const off=[];const add=b=>{off.push(out.length);out+=off.length+' 0 obj\n'+b+'\nendobj\n';};
+    add('<< /Type /Catalog /Pages 2 0 R >>');add('<< /Type /Pages /Kids ['+pages.map((_,i)=>(5+i*2)+' 0 R').join(' ')+'] /Count '+pages.length+' >>');
+    add('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>');add('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>');
+    pages.forEach((p,i)=>{const t=p.join('\n');add('<< /Type /Page /Parent 2 0 R /MediaBox [0 0 '+W+' '+H+'] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents '+(6+i*2)+' 0 R >>');add('<< /Length '+t.length+' >>\nstream\n'+t+'\nendstream');});
+    const xr=out.length;out+='xref\n0 '+(off.length+1)+'\n0000000000 65535 f \n';off.forEach(o=>out+=String(o).padStart(10,'0')+' 00000 n \n');
+    out+='trailer\n<< /Size '+(off.length+1)+' /Root 1 0 R >>\nstartxref\n'+xr+'\n%%EOF';return new Blob([out],{type:'application/pdf'});};
+  return{W,H,M,st,tx,rc,need,finish};
+}
+function resCols(ph,tenant){return tenant?(ph?[6,60,190,300]:[6,60,260]):(ph?[6,60,260]:[6,60]);}
+function resRows(list,ph,tenant){return list.map(f=>tenant?[f.id,f.name||'-']
+  .concat(ph?[f.phone||'-']:[]).concat([(f.ownerName||'-')+(ph&&f.ownerPhone?' ('+f.ownerPhone+')':'')]):[f.id,f.name||'-'].concat(ph?[f.phone||'-']:[]));}
+function resHead(ph,tenant){return tenant?['Flat','Tenant'].concat(ph?['Phone']:[]).concat(['Owner']):['Flat','Owner'].concat(ph?['Phone']:[]);}
+function buildResPDF(m){
+  const P=makePdf(),{W,H,M,st,tx,rc,need}=P;
+  rc(0,H-90,W,90,[23,73,61]);tx(M,H-40,m.apt,20,1,[255,255,255]);tx(M,H-62,'Residents - Owners and Tenants by Block (as on '+m.date+')',12,0,[220,240,232]);st.y=H-118;
+  tx(M,st.y,'Total flats: '+m.total+'   Owners: '+m.owners+'   Tenants: '+m.tenants,11,1);st.y-=18;
+  m.blocks.forEach(b=>{tx(M,st.y,'Block '+b.name+': '+b.owners.length+' owner(s), '+b.tenants.length+' tenant(s)',10,0,[60,60,60]);st.y-=14;});
+  st.y-=8;
+  m.blocks.forEach(b=>{
+    [['Owners',b.owners,false],['Tenants',b.tenants,true]].forEach(([lab,list,ten])=>{
+      need(60);rc(M,st.y-6,W-2*M,22,[23,73,61]);tx(M+8,st.y,'Block '+b.name+' - '+lab+' ('+list.length+')',12,1,[255,255,255]);st.y-=26;
+      if(!list.length){tx(M+6,st.y,'None',9,0,[110,110,110]);st.y-=18;return;}
+      const cx=resCols(m.ph,ten),hd=resHead(m.ph,ten);
+      rc(M,st.y-4,W-2*M,16,[225,230,233]);hd.forEach((t,i)=>tx(M+cx[i],st.y,t,9,1));st.y-=18;
+      resRows(list,m.ph,ten).forEach((r,j)=>{need(18);if(j%2)rc(M,st.y-4,W-2*M,15,[247,249,250]);r.forEach((t,i)=>tx(M+cx[i],st.y,String(t).slice(0,i===r.length-1&&ten?44:34),9));st.y-=15;});
+      st.y-=10;});
+    st.y-=6;});
+  need(20);tx(M,st.y,'Prepared by '+m.by,9,0,[110,110,110]);
+  return P.finish();
+}
+function resPreviewEl(m){
+  const t=(head,rows)=>h('table',{},h('tr',{},head.map(x=>h('th',{},x))),rows.map(r=>h('tr',{},r.map(x=>h('td',{},x)))));
+  return h('div',{class:'paper'},h('div',{class:'hd'},h('b',{},m.apt),'Residents - Owners and Tenants by Block (as on '+m.date+')'),
+    h('div',{class:'bd'},h('div',{},'Total flats: '+m.total+' · Owners: '+m.owners+' · Tenants: '+m.tenants),
+      m.blocks.map(b=>[h('h3',{},'Block '+b.name+' – Owners ('+b.owners.length+')'),b.owners.length?t(resHead(m.ph,false),resRows(b.owners,m.ph,false)):h('div',{},'None'),
+        h('h3',{},'Block '+b.name+' – Tenants ('+b.tenants.length+')'),b.tenants.length?t(resHead(m.ph,true),resRows(b.tenants,m.ph,true)):h('div',{},'None')]),
+      h('div',{style:'color:#777;margin-top:10px'},'Prepared by '+m.by)));
+}
+function resReport(){
+  openForm('Owners & tenants report',[{k:'ph',label:'Include phone numbers in the report?',type:'select',options:['No','Yes']}],{ph:'No'},v=>{
+    if(!S.flats.length){toast('Add residents first');return false;}
+    const m=resModel(v.ph==='Yes');
+    modal('Preview – Owners & tenants',resPreviewEl(m),[{t:'Close',sec:1},{t:'Share / Save PDF',fn:()=>deliver('Residents-by-block-'+m.date+'.pdf','application/pdf',buildResPDF(m))}]);});
+}
 function waText(m){
   let t='*'+m.apt+' – '+m.label+'*\n\nCharge per flat: '+money(m.fee)+'\nCollected: '+money(m.col)+' ('+m.paidN+'/'+m.total+' flats)\nSpent: '+money(m.spent)+'\nBalance: '+money(m.bal)+'\n';
   if(m.exps.length){t+='\n*Expenses*\n';m.exps.forEach(e=>t+='• '+e.category+(e.note?' ('+e.note+')':'')+': '+money(e.amount)+'\n');}
@@ -280,7 +349,7 @@ function vRes(){
   return h('div',{},
     !fl.length?h('div',{class:'card'},h('h2',{},'Set up flats'),h('p',{class:'mute'},'Create 40 flats (A1–A20, B1–B20). You can edit, add or delete flats afterwards.'),
       h('button',{class:'btn',onclick:()=>{['A','B'].forEach(b=>{for(let i=1;i<=20;i++)S.flats.push({id:b+i,name:'',type:'Owner',phone:'',ownerName:'',ownerPhone:''});});save();render();}},'Create 40 flats')):null,
-    h('h2',{style:'margin:4px 2px 10px'},'Residents ('+fl.length+')'),fl.map(f=>h('div',{class:'flatrow'},h('div',{class:'badge'},f.id),h('div',{class:'g'},h('b',{},f.name||'No name yet'),h('div',{class:'mute'},(f.type||'Owner')+(f.phone?' · '+f.phone:' · no phone'))),
+    fl.length?h('button',{class:'btn sec',style:'margin-bottom:12px',onclick:resReport},'📄 Owners & tenants report (by block)'):null,h('h2',{style:'margin:4px 2px 10px'},'Residents ('+fl.length+')'),fl.map(f=>h('div',{class:'flatrow'},h('div',{class:'badge'},f.id),h('div',{class:'g'},h('b',{},f.name||'No name yet'),h('div',{class:'mute'},(f.type||'Owner')+(f.phone?' · '+f.phone:' · no phone'))),
       actions(()=>flatForm(f),()=>confirmBox('Delete flat '+f.id+' and its payment records?',()=>{S.flats=S.flats.filter(x=>x!==f);S.payments=S.payments.filter(p=>p.flat!==f.id);save();render();})))));
 }
 function vRep(){
@@ -293,6 +362,7 @@ function vRep(){
   return h('div',{},
     h('div',{class:'card'},h('h2',{},'Report – '+m.label),h('label',{class:'mute'},'Committee points (one per line)'),ta,
       h('div',{class:'btns'},h('button',{class:'btn',onclick:()=>{refresh();openPreview();}},'Preview PDF'))),
+    h('div',{class:'card'},h('h2',{},'Residents report'),h('div',{class:'mute'},'Owners and tenants grouped by Block A / B, with preview.'),h('div',{class:'btns'},h('button',{class:'btn',onclick:resReport},'Preview owners & tenants'))),
     h('div',{class:'card'},h('h2',{},'WhatsApp message'),box,h('div',{class:'btns'},
       h('button',{class:'btn sec',onclick:async()=>{try{await navigator.clipboard.writeText(box.value);toast('Copied');}catch(e){box.select();toast('Select and copy');}}},'Copy'),
       h('a',{class:'btn',style:'text-align:center;text-decoration:none',href:wa('',box.value),target:'_blank',rel:'noopener'},'Open WhatsApp'))),
@@ -333,6 +403,7 @@ function drawerEls(){
     h('div',{style:'text-align:center'},h('div',{class:'big',style:p.photo?'background-image:url('+p.photo+')':''},h('button',{class:'ic',html:PEN,'aria-label':'Change photo',onclick:pickPhoto})),
       h('b',{style:'font-size:17px'},p.name||'Your name'),h('div',{class:'mute'},(p.role||'')+(p.phone?' · '+p.phone:'')),h('div',{class:'mute'},S.settings.apt)),
     mi('👤','Edit profile',()=>{closeDrawer();openForm('Edit profile',[{k:'name',label:'Name'},{k:'role',label:'Role',type:'select',options:['Secretary','President','Treasurer','Other']},{k:'phone',label:'Phone',type:'tel'}],p,v=>{Object.assign(S.profile,v);save();render();});}),
+    mi('🔒','App lock (PIN / fingerprint)',openSecurity),
     mi('🏢','Apartment settings',()=>{closeDrawer();openForm('Apartment settings',[{k:'apt',label:'Apartment name'},{k:'fee',label:'Monthly charge per flat',type:'number'}],S.settings,v=>{S.settings.apt=v.apt||'My Apartment';S.settings.fee=parseFloat(v.fee)||0;save();render();});}),
     mi('☁️','Backup (save to Google Drive)',()=>{closeDrawer();deliver('apartment-backup-'+today()+'.json','application/json',new Blob([JSON.stringify(S)],{type:'application/json'}));}),
     mi('♻️','Restore from backup file',()=>{closeDrawer();const f=h('input',{type:'file',accept:'.json,application/json'});f.onchange=()=>{const r=new FileReader();r.onload=()=>{try{const d=JSON.parse(r.result);if(!Array.isArray(d.flats)||!Array.isArray(d.payments))throw 0;
@@ -341,6 +412,65 @@ function drawerEls(){
     h('p',{class:'mute',style:'margin-top:18px'},'Version '+APP_VERSION+'. Tip: back up after every month-end and save the file to your Google Drive.')];
 }
 const mi=(i,t,fn)=>h('button',{class:'mi',onclick:fn},h('span',{},i),h('span',{},t));
+const LK='apt_lock_v1';
+let lock=null;try{lock=JSON.parse(localStorage.getItem(LK));}catch(e){}
+function saveLock(){try{if(lock)localStorage.setItem(LK,JSON.stringify(lock));else localStorage.removeItem(LK);}catch(e){}}
+async function hashPin(pin,salt){
+  try{const te=new TextEncoder(),key=await crypto.subtle.importKey('raw',te.encode(pin),'PBKDF2',false,['deriveBits']);
+    const bits=await crypto.subtle.deriveBits({name:'PBKDF2',salt:te.encode(salt),iterations:100000,hash:'SHA-256'},key,256);
+    return Array.from(new Uint8Array(bits)).map(b=>b.toString(16).padStart(2,'0')).join('');}
+  catch(e){let x=5381;const t=salt+pin;for(let i=0;i<t.length;i++)x=((x*33)^t.charCodeAt(i))>>>0;return 'f'+x;}
+}
+const BIO=()=>{const P=window.Capacitor&&window.Capacitor.Plugins;return P&&P.BiometricAuth;};
+async function bioOk(){const B=BIO();if(!B)return false;try{const r=await B.checkBiometry();return !!r.isAvailable;}catch(e){return false;}}
+async function bioAuth(){const B=BIO();if(!B)return false;try{await B.authenticate({reason:'Unlock Apartment Maintenance',cancelTitle:'Use PIN',allowDeviceCredential:false});return true;}catch(e){return false;}}
+function showLock(){
+  if(!lock||$('lockScr'))return;
+  let pin='';const dots=h('div',{class:'dots'}),msg=h('div',{class:'mute'},'Enter your PIN');
+  const draw=()=>dots.replaceChildren(...Array.from({length:lock.len},(_,i)=>h('div',{class:'dot'+(i<pin.length?' f':'')})));
+  const scr=h('div',{id:'lockScr'},h('div',{style:'font-size:44px'},'🏢'),h('b',{style:'font-size:18px;margin-top:6px'},S.settings.apt||'Apartment Maintenance'),dots,msg);
+  const unlock=()=>{scr.remove();};
+  const bioTry=async()=>{if(await bioAuth()){lock.fails=0;saveLock();unlock();}};
+  async function check(){
+    if(Date.now()<lock.until){msg.textContent='Too many tries. Wait '+Math.ceil((lock.until-Date.now())/1000)+' s';pin='';draw();return;}
+    const ok=(await hashPin(pin,lock.salt))===lock.hash;
+    if(ok){lock.fails=0;saveLock();unlock();return;}
+    lock.fails=(lock.fails||0)+1;if(lock.fails>=5){lock.until=Date.now()+30000*(lock.fails-4);msg.textContent='Wrong PIN. Locked for '+Math.round((lock.until-Date.now())/1000)+' s';}else msg.textContent='Wrong PIN ('+(5-lock.fails)+' tries left before a delay)';
+    saveLock();dots.classList.remove('shake');void dots.offsetWidth;dots.classList.add('shake');pin='';draw();
+  }
+  const press=d=>{if(pin.length<lock.len){pin+=d;draw();if(pin.length===lock.len)check();}};
+  const pad=h('div',{class:'pad'});
+  ['1','2','3','4','5','6','7','8','9'].forEach(d=>pad.append(h('button',{class:'k',onclick:()=>press(d)},d)));
+  pad.append(lock.bio&&BIO()?h('button',{class:'k',style:'font-size:22px',onclick:bioTry,'aria-label':'Use fingerprint'},'🖐️'):h('div'),h('button',{class:'k',onclick:()=>press('0')},'0'),h('button',{class:'k',style:'font-size:20px',onclick:()=>{pin=pin.slice(0,-1);draw();}},'⌫'));
+  scr.append(pad,h('button',{class:'mute',style:'margin-top:22px;background:none;border:0;color:var(--mute);text-decoration:underline',onclick:()=>modal('Forgot PIN?',h('p',{},'The PIN cannot be recovered because the data is only on this phone. Uninstall and reinstall the app, then use Restore from backup (side menu) with your last backup file from Google Drive. Keep a backup after every month-end.'),[{t:'Close',sec:1}])},'Forgot PIN?'));
+  document.body.append(scr);draw();if(lock.bio)bioTry();
+}
+let hiddenAt=0;
+document.addEventListener('visibilitychange',()=>{if(document.hidden)hiddenAt=Date.now();else if(lock&&hiddenAt&&Date.now()-hiddenAt>30000)showLock();});
+function pinSet(){
+  openForm(lock?'Change PIN':'Set PIN',(lock?[{k:'old',label:'Current PIN',type:'password'}]:[]).concat([{k:'pin',label:'New PIN (4 to 6 digits)',type:'password'},{k:'pin2',label:'Confirm new PIN',type:'password'}]),{},async v=>{
+    if(lock&&(await hashPin(v.old,lock.salt))!==lock.hash){toast('Current PIN is wrong');return false;}
+    if(!/^\d{4,6}$/.test(v.pin)){toast('PIN must be 4 to 6 digits');return false;}
+    if(v.pin!==v.pin2){toast('PINs do not match');return false;}
+    const salt=uid();lock={salt,hash:await hashPin(v.pin,salt),len:v.pin.length,bio:lock?lock.bio:false,fails:0,until:0};saveLock();toast('PIN saved');});
+}
+function pinRemove(){
+  openForm('Remove PIN',[{k:'old',label:'Enter current PIN',type:'password'}],{},async v=>{
+    if((await hashPin(v.old,lock.salt))!==lock.hash){toast('Wrong PIN');return false;}lock=null;saveLock();toast('App lock removed');});
+}
+async function bioToggle(){
+  if(lock.bio){lock.bio=false;saveLock();toast('Fingerprint / face turned off');return;}
+  if(!(await bioOk())){toast('Fingerprint / face is not available here. Set it up in phone settings, or use the installed app.');return;}
+  if(await bioAuth()){lock.bio=true;saveLock();toast('Fingerprint / face turned on');}
+}
+function openSecurity(){
+  closeDrawer();let close;
+  const wrap=fn=>()=>{close();fn();};
+  const body=h('div',{},h('p',{},lock?'App lock is ON ('+lock.len+'-digit PIN'+(lock.bio?', fingerprint / face on':'')+').':'App lock is OFF. Anyone who opens the app can see the data.'),
+    lock?[mi('🔢','Change PIN',wrap(pinSet)),mi('🖐️',lock.bio?'Turn off fingerprint / face':'Use fingerprint / face',wrap(bioToggle)),mi('🚫','Remove PIN',wrap(pinRemove))]:mi('🔢','Set a PIN',wrap(pinSet)),
+    h('p',{class:'mute'},'The app asks for the PIN when it opens and when you return after 30 seconds away.'));
+  close=modal('App lock',body,[{t:'Close',sec:1}]);
+}
 function cmpVer(a,b){const x=a.split('.').map(Number),y=b.split('.').map(Number);for(let i=0;i<3;i++){const d=(x[i]||0)-(y[i]||0);if(d)return d;}return 0;}
 async function checkUpdate(){
   closeDrawer();
@@ -360,7 +490,7 @@ async function checkUpdate(){
 }
 function confirmBoxRestore(yes){modal('Restore backup?',h('p',{},'This replaces all data on this phone with the backup.'),[{t:'Cancel',sec:1},{t:'Restore',fn:c=>{yes();c();}}]);}
 
-render();
+showLock();render();
 </script>
 </body>
 </html>
