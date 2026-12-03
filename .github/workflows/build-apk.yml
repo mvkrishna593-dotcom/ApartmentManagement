@@ -2,6 +2,7 @@ name: Build APK
 
 on:
   push:
+    branches: [main, master]
     tags: ['v*']
   workflow_dispatch:
 
@@ -13,6 +14,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - uses: actions/setup-node@v4
         with:
@@ -23,16 +26,29 @@ jobs:
           distribution: temurin
           java-version: 21
 
-      - name: Set version from tag
+      - name: Work out the version
         run: |
-          if [ "${GITHUB_REF_TYPE}" = "tag" ]; then V="${GITHUB_REF_NAME#v}"; else V="0.0.${GITHUB_RUN_NUMBER}"; fi
+          git fetch --tags --force
+          if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+            V="${GITHUB_REF_NAME#v}"
+          else
+            V=$(grep -o "APP_VERSION='[^']*'" www/index.html | cut -d"'" -f2)
+            if [ -z "$V" ]; then V="1.0.0"; fi
+            if git rev-parse -q --verify "refs/tags/v$V" >/dev/null; then
+              LAST=$(git tag -l 'v*' | sed 's/^v//' | sort -V | tail -1)
+              V=$(echo "$LAST" | awk -F. '{printf "%d.%d.%d", $1, $2, $3+1}')
+            fi
+          fi
           echo "VERSION=$V" >> "$GITHUB_ENV"
+          echo "Building version $V"
           sed -i "s/const APP_VERSION='[^']*'/const APP_VERSION='$V'/" www/index.html
 
       - name: Install and create Android project
         run: |
           npm install
           npx cap add android
+          M=android/app/src/main/AndroidManifest.xml
+          grep -q USE_BIOMETRIC "$M" || sed -i 's#</manifest>#    <uses-permission android:name="android.permission.USE_BIOMETRIC" />\n    <uses-permission android:name="android.permission.USE_FINGERPRINT" />\n</manifest>#' "$M"
           npx capacitor-assets generate --android --iconBackgroundColor "#0f2a2a" || echo "icon step skipped"
           npx cap sync android
           sed -i "s/versionCode 1/versionCode ${GITHUB_RUN_NUMBER}/; s/versionName \"1.0\"/versionName \"${VERSION}\"/" android/app/build.gradle
@@ -64,8 +80,12 @@ jobs:
           name: ApartmentMaintenance-${{ env.VERSION }}
           path: ApartmentMaintenance-${{ env.VERSION }}.apk
 
-      - name: Publish release (tags only)
-        if: github.ref_type == 'tag'
+      - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: v${{ env.VERSION }}
+          name: Version ${{ env.VERSION }}
+          target_commitish: ${{ github.sha }}
+          generate_release_notes: true
+          make_latest: true
           files: ApartmentMaintenance-${{ env.VERSION }}.apk
