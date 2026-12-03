@@ -101,6 +101,7 @@ a.lnk{color:var(--ac);text-decoration:none}
 <aside class="drawer" id="drawer"></aside>
 <div id="modalRoot"></div>
 
+<script src="native.js"></script>
 <script>
 /* ---------- helpers ---------- */
 const $=id=>document.getElementById(id);
@@ -117,7 +118,7 @@ function toast(t){const e=h('div',{class:'toast'},t);document.body.append(e);set
 const sum=a=>a.reduce((x,y)=>x+(+y.amount||0),0);
 
 /* ---------- state ---------- */
-const APP_VERSION='1.2.1';
+const APP_VERSION='1.2.2';
 const CATS=['Lift maintenance','General electricity','Watchman','Bulb replacement','Repairs / other'];
 const KEY='apt_maint_v1';
 let mem=null;
@@ -150,11 +151,11 @@ const actions=(onEdit,onDel)=>h('div',{class:'act'},h('button',{class:'ic','aria
 
 /* ---------- delivery (share sheet -> Save to Drive) ---------- */
 const _pl={};
-function plug(name){if(_pl[name])return _pl[name];const C=window.Capacitor;if(!C)return null;try{if(C.Plugins&&C.Plugins[name])return(_pl[name]=C.Plugins[name]);if(C.registerPlugin)return(_pl[name]=C.registerPlugin(name));}catch(e){}return null;}
+function plug(name){if(window.Native&&window.Native[name])return window.Native[name];if(_pl[name])return _pl[name];const C=window.Capacitor;if(!C)return null;try{if(C.Plugins&&C.Plugins[name])return(_pl[name]=C.Plugins[name]);if(C.registerPlugin)return(_pl[name]=C.registerPlugin(name));}catch(e){}return null;}
 function blobToB64(b){return new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(String(r.result).split(',')[1]);r.onerror=rej;r.readAsDataURL(b);});}
 async function deliver(name,mime,blob){
   try{
-    const FS=plug('Filesystem'),SH=plug('Share'),native=window.Capacitor&&window.Capacitor.isNativePlatform&&window.Capacitor.isNativePlatform();
+    const FS=plug('Filesystem'),SH=plug('Share'),native=isNative();
     if(native&&FS&&SH){
       const w=await FS.writeFile({path:name,data:await blobToB64(blob),directory:'CACHE'});
       await SH.share({title:name,url:w.uri,dialogTitle:'Save to Drive or share'});return;
@@ -423,10 +424,11 @@ async function hashPin(pin,salt){
     return Array.from(new Uint8Array(bits)).map(b=>b.toString(16).padStart(2,'0')).join('');}
   catch(e){let x=5381;const t=salt+pin;for(let i=0;i<t.length;i++)x=((x*33)^t.charCodeAt(i))>>>0;return 'f'+x;}
 }
-const isNative=()=>!!(window.Capacitor&&window.Capacitor.isNativePlatform&&window.Capacitor.isNativePlatform());
+const isNative=()=>{try{const C=(window.Native&&window.Native.Capacitor)||window.Capacitor;return !!(C&&C.isNativePlatform&&C.isNativePlatform());}catch(e){return false;}};
 const BIO=()=>plug('BiometricAuth');
 async function bioOk(){
   if(!isNative())return{ok:false,why:'Fingerprint / face works only in the installed app.'};
+  if(!window.Native)return{ok:false,why:'App add-ons did not load. Please install the latest version.'};
   const B=BIO();if(!B)return{ok:false,why:'Fingerprint add-on is missing from this build.'};
   try{const r=await B.checkBiometry();return r&&r.isAvailable?{ok:true}:{ok:false,why:'Not available: '+((r&&(r.reason||r.code))||'set up a fingerprint or face in phone Settings first')};}
   catch(e){return{ok:false,why:'Check failed: '+(e&&(e.message||e.code)||e)};}

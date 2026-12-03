@@ -1,6 +1,6 @@
 {
   "name": "apartment-maintenance",
-  "version": "1.2.1",
+  "version": "1.2.2",
   "private": true,
   "description": "Apartment maintenance tracker (offline, single phone, Google Drive backup)",
   "dependencies": {
@@ -12,6 +12,10 @@
     "@capacitor/share": "^7.0.0"
   },
   "devDependencies": {
-    "@capacitor/assets": "^3.0.5"
+    "@capacitor/assets": "^3.0.5",
+    "esbuild": "^0.24.0"
+  },
+  "scripts": {
+    "build:native": "esbuild src/native.js --bundle --minify --format=iife --outfile=www/native.js"
   }
 }
