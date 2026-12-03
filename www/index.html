@@ -51,11 +51,11 @@ h2{font-size:16px;margin:0 0 10px}
 .big .ic{position:absolute;right:-6px;bottom:-4px;width:32px;height:32px;border-radius:50%}
 .mi{display:flex;align-items:center;gap:12px;width:100%;border:1px solid var(--line);background:linear-gradient(145deg,#1f2b33,#151d23);color:var(--ink);border-radius:16px;padding:13px 14px;margin-top:10px;font:inherit;text-align:left;box-shadow:0 3px 8px rgba(0,0,0,.35)}
 /* modal */
-.mo{position:fixed;inset:0;background:rgba(0,0,0,.7);z-index:30;display:flex;align-items:flex-end;justify-content:center}
+.mo{position:fixed;inset:0;background:rgba(0,0,0,.7);z-index:200;display:flex;align-items:flex-end;justify-content:center}
 .sheet{background:var(--card);border-radius:26px 26px 0 0;width:100%;max-width:560px;max-height:92vh;overflow:auto;padding:18px 16px calc(16px + env(safe-area-inset-bottom));border:1px solid var(--line)}
 .sheet label{display:block;font-size:12px;color:var(--mute);margin:10px 0 4px}
 .btns{display:flex;gap:10px;margin-top:16px}
-.toast{position:fixed;left:50%;bottom:90px;transform:translateX(-50%);background:#26323b;border:1px solid var(--ac);color:var(--ink);padding:10px 16px;border-radius:999px;z-index:40;font-size:13px}
+.toast{position:fixed;left:50%;bottom:90px;transform:translateX(-50%);background:#26323b;border:1px solid var(--ac);color:var(--ink);padding:10px 16px;border-radius:999px;z-index:300;font-size:13px}
 /* pdf preview page (light, like paper) */
 .paper{background:#fff;color:#1a1a1a;border-radius:8px;padding:0 0 16px;margin-bottom:12px;overflow:hidden;font-size:12px}
 .paper .hd{background:#17493d;color:#fff;padding:16px}.paper .hd b{font-size:17px;display:block}
@@ -117,7 +117,7 @@ function toast(t){const e=h('div',{class:'toast'},t);document.body.append(e);set
 const sum=a=>a.reduce((x,y)=>x+(+y.amount||0),0);
 
 /* ---------- state ---------- */
-const APP_VERSION='1.2.0';
+const APP_VERSION='1.2.1';
 const CATS=['Lift maintenance','General electricity','Watchman','Bulb replacement','Repairs / other'];
 const KEY='apt_maint_v1';
 let mem=null;
@@ -149,13 +149,15 @@ function confirmBox(msg,yes){modal('Please confirm',h('p',{},msg),[{t:'Cancel',s
 const actions=(onEdit,onDel)=>h('div',{class:'act'},h('button',{class:'ic','aria-label':'Edit',html:PEN,onclick:onEdit}),h('button',{class:'ic del','aria-label':'Delete',html:BIN,onclick:onDel}));
 
 /* ---------- delivery (share sheet -> Save to Drive) ---------- */
+const _pl={};
+function plug(name){if(_pl[name])return _pl[name];const C=window.Capacitor;if(!C)return null;try{if(C.Plugins&&C.Plugins[name])return(_pl[name]=C.Plugins[name]);if(C.registerPlugin)return(_pl[name]=C.registerPlugin(name));}catch(e){}return null;}
 function blobToB64(b){return new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(String(r.result).split(',')[1]);r.onerror=rej;r.readAsDataURL(b);});}
 async function deliver(name,mime,blob){
   try{
-    const P=window.Capacitor&&window.Capacitor.Plugins;
-    if(P&&P.Filesystem&&P.Share){
-      const w=await P.Filesystem.writeFile({path:name,data:await blobToB64(blob),directory:'CACHE'});
-      await P.Share.share({title:name,url:w.uri,dialogTitle:'Save to Drive or share'});return;
+    const FS=plug('Filesystem'),SH=plug('Share'),native=window.Capacitor&&window.Capacitor.isNativePlatform&&window.Capacitor.isNativePlatform();
+    if(native&&FS&&SH){
+      const w=await FS.writeFile({path:name,data:await blobToB64(blob),directory:'CACHE'});
+      await SH.share({title:name,url:w.uri,dialogTitle:'Save to Drive or share'});return;
     }
     const f=new File([blob],name,{type:mime});
     if(navigator.canShare&&navigator.canShare({files:[f]})){await navigator.share({files:[f],title:name});return;}
@@ -421,16 +423,49 @@ async function hashPin(pin,salt){
     return Array.from(new Uint8Array(bits)).map(b=>b.toString(16).padStart(2,'0')).join('');}
   catch(e){let x=5381;const t=salt+pin;for(let i=0;i<t.length;i++)x=((x*33)^t.charCodeAt(i))>>>0;return 'f'+x;}
 }
-const BIO=()=>{const P=window.Capacitor&&window.Capacitor.Plugins;return P&&P.BiometricAuth;};
-async function bioOk(){const B=BIO();if(!B)return false;try{const r=await B.checkBiometry();return !!r.isAvailable;}catch(e){return false;}}
-async function bioAuth(){const B=BIO();if(!B)return false;try{await B.authenticate({reason:'Unlock Apartment Maintenance',cancelTitle:'Use PIN',allowDeviceCredential:false});return true;}catch(e){return false;}}
+const isNative=()=>!!(window.Capacitor&&window.Capacitor.isNativePlatform&&window.Capacitor.isNativePlatform());
+const BIO=()=>plug('BiometricAuth');
+async function bioOk(){
+  if(!isNative())return{ok:false,why:'Fingerprint / face works only in the installed app.'};
+  const B=BIO();if(!B)return{ok:false,why:'Fingerprint add-on is missing from this build.'};
+  try{const r=await B.checkBiometry();return r&&r.isAvailable?{ok:true}:{ok:false,why:'Not available: '+((r&&(r.reason||r.code))||'set up a fingerprint or face in phone Settings first')};}
+  catch(e){return{ok:false,why:'Check failed: '+(e&&(e.message||e.code)||e)};}
+}
+async function bioAuth(){
+  const B=BIO();if(!B)return{ok:false,why:'Add-on missing'};
+  try{await B.authenticate({reason:'Unlock Apartment Maintenance',cancelTitle:'Use PIN',allowDeviceCredential:false,androidTitle:'Unlock',androidSubtitle:'Apartment Maintenance'});return{ok:true};}
+  catch(e){return{ok:false,why:(e&&(e.message||e.code))||'Cancelled'};}
+}
+const normA=a=>String(a||'').trim().toLowerCase().replace(/\s+/g,' ');
+const b64e=u=>btoa(String.fromCharCode.apply(null,Array.from(u)));
+const b64d=t=>Uint8Array.from(atob(t),c=>c.charCodeAt(0));
+async function aesKey(ans,salt){const te=new TextEncoder(),km=await crypto.subtle.importKey('raw',te.encode(ans),'PBKDF2',false,['deriveKey']);return crypto.subtle.deriveKey({name:'PBKDF2',salt:te.encode(salt+':k'),iterations:100000,hash:'SHA-256'},km,{name:'AES-GCM',length:256},false,['encrypt','decrypt']);}
+async function encPin(pin,ans,salt){try{const iv=crypto.getRandomValues(new Uint8Array(12)),ct=new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM',iv},await aesKey(ans,salt),new TextEncoder().encode(pin))),o=new Uint8Array(12+ct.length);o.set(iv);o.set(ct,12);return b64e(o);}catch(e){return '';}}
+async function decPin(enc,ans,salt){try{const o=b64d(enc),pt=await crypto.subtle.decrypt({name:'AES-GCM',iv:o.slice(0,12)},await aesKey(ans,salt),o.slice(12));return new TextDecoder().decode(pt);}catch(e){return null;}}
+function newPinAfterAnswer(ans,done){
+  openForm('Set a new PIN',[{k:'pin',label:'New PIN (4 to 6 digits)',type:'password'},{k:'pin2',label:'Confirm new PIN',type:'password'}],{},async v=>{
+    if(!/^\d{4,6}$/.test(v.pin)){toast('PIN must be 4 to 6 digits');return false;}
+    if(v.pin!==v.pin2){toast('PINs do not match');return false;}
+    lock.hash=await hashPin(v.pin,lock.salt);lock.len=v.pin.length;lock.enc=await encPin(v.pin,ans,lock.salt);lock.fails=0;lock.until=0;saveLock();toast('New PIN saved');done();});
+}
+function forgotPin(done){
+  if(!lock.q){modal('Forgot PIN?',h('p',{},'No secret question was saved for this PIN, so it cannot be recovered. Reinstall the app and use Restore from backup (side menu) with your last backup file from Google Drive. After setting a new PIN, add a secret question.'),[{t:'Close',sec:1}]);return;}
+  openForm('Forgot PIN',[{k:'a',label:lock.q}],{},async v=>{
+    if(Date.now()<lock.until){toast('Too many tries. Wait '+Math.ceil((lock.until-Date.now())/1000)+' s');return false;}
+    const ans=normA(v.a);
+    if((await hashPin(ans,lock.salt+'a'))!==lock.ah){lock.fails=(lock.fails||0)+1;if(lock.fails>=5)lock.until=Date.now()+30000*(lock.fails-4);saveLock();toast('Wrong answer');return false;}
+    const pin=lock.enc?await decPin(lock.enc,ans,lock.salt):null;
+    modal('Your PIN',h('div',{},pin?h('p',{},'Your PIN is: ',h('b',{style:'font-size:24px;letter-spacing:5px'},pin)):h('p',{},'The PIN cannot be shown, but you can set a new one.')),
+      [{t:'Set new PIN',sec:1,fn:c=>{c();newPinAfterAnswer(ans,done);}},{t:'Unlock',fn:c=>{c();lock.fails=0;saveLock();done();}}]);
+  });
+}
 function showLock(){
   if(!lock||$('lockScr'))return;
   let pin='';const dots=h('div',{class:'dots'}),msg=h('div',{class:'mute'},'Enter your PIN');
   const draw=()=>dots.replaceChildren(...Array.from({length:lock.len},(_,i)=>h('div',{class:'dot'+(i<pin.length?' f':'')})));
   const scr=h('div',{id:'lockScr'},h('div',{style:'font-size:44px'},'🏢'),h('b',{style:'font-size:18px;margin-top:6px'},S.settings.apt||'Apartment Maintenance'),dots,msg);
   const unlock=()=>{scr.remove();};
-  const bioTry=async()=>{if(await bioAuth()){lock.fails=0;saveLock();unlock();}};
+  const bioTry=async()=>{const r=await bioAuth();if(r.ok){lock.fails=0;saveLock();unlock();}else if(r.why&&!/cancel|user/i.test(r.why))msg.textContent=r.why;};
   async function check(){
     if(Date.now()<lock.until){msg.textContent='Too many tries. Wait '+Math.ceil((lock.until-Date.now())/1000)+' s';pin='';draw();return;}
     const ok=(await hashPin(pin,lock.salt))===lock.hash;
@@ -441,18 +476,21 @@ function showLock(){
   const press=d=>{if(pin.length<lock.len){pin+=d;draw();if(pin.length===lock.len)check();}};
   const pad=h('div',{class:'pad'});
   ['1','2','3','4','5','6','7','8','9'].forEach(d=>pad.append(h('button',{class:'k',onclick:()=>press(d)},d)));
-  pad.append(lock.bio&&BIO()?h('button',{class:'k',style:'font-size:22px',onclick:bioTry,'aria-label':'Use fingerprint'},'🖐️'):h('div'),h('button',{class:'k',onclick:()=>press('0')},'0'),h('button',{class:'k',style:'font-size:20px',onclick:()=>{pin=pin.slice(0,-1);draw();}},'⌫'));
-  scr.append(pad,h('button',{class:'mute',style:'margin-top:22px;background:none;border:0;color:var(--mute);text-decoration:underline',onclick:()=>modal('Forgot PIN?',h('p',{},'The PIN cannot be recovered because the data is only on this phone. Uninstall and reinstall the app, then use Restore from backup (side menu) with your last backup file from Google Drive. Keep a backup after every month-end.'),[{t:'Close',sec:1}])},'Forgot PIN?'));
+  pad.append(lock.bio?h('button',{class:'k',style:'font-size:22px',onclick:bioTry,'aria-label':'Use fingerprint'},'🖐️'):h('div'),h('button',{class:'k',onclick:()=>press('0')},'0'),h('button',{class:'k',style:'font-size:20px',onclick:()=>{pin=pin.slice(0,-1);draw();}},'⌫'));
+  scr.append(pad,h('button',{class:'mute',style:'margin-top:22px;background:none;border:0;color:var(--mute);text-decoration:underline',onclick:()=>forgotPin(()=>scr.remove())},'Forgot PIN?'));
   document.body.append(scr);draw();if(lock.bio)bioTry();
 }
 let hiddenAt=0;
 document.addEventListener('visibilitychange',()=>{if(document.hidden)hiddenAt=Date.now();else if(lock&&hiddenAt&&Date.now()-hiddenAt>30000)showLock();});
 function pinSet(){
-  openForm(lock?'Change PIN':'Set PIN',(lock?[{k:'old',label:'Current PIN',type:'password'}]:[]).concat([{k:'pin',label:'New PIN (4 to 6 digits)',type:'password'},{k:'pin2',label:'Confirm new PIN',type:'password'}]),{},async v=>{
+  const fields=(lock?[{k:'old',label:'Current PIN',type:'password'}]:[]).concat([{k:'pin',label:'New PIN (4 to 6 digits)',type:'password'},{k:'pin2',label:'Confirm new PIN',type:'password'},{k:'q',label:'Secret question (used if you forget the PIN)',ph:'e.g. Name of my first school'},{k:'a',label:'Answer (only you should know it)'}]);
+  openForm(lock?'Change PIN':'Set PIN',fields,{q:(lock&&lock.q)||''},async v=>{
     if(lock&&(await hashPin(v.old,lock.salt))!==lock.hash){toast('Current PIN is wrong');return false;}
     if(!/^\d{4,6}$/.test(v.pin)){toast('PIN must be 4 to 6 digits');return false;}
     if(v.pin!==v.pin2){toast('PINs do not match');return false;}
-    const salt=uid();lock={salt,hash:await hashPin(v.pin,salt),len:v.pin.length,bio:lock?lock.bio:false,fails:0,until:0};saveLock();toast('PIN saved');});
+    if(!v.q||normA(v.a).length<2){toast('Enter a secret question and its answer');return false;}
+    const salt=uid(),ans=normA(v.a);
+    lock={salt,hash:await hashPin(v.pin,salt),len:v.pin.length,bio:lock?lock.bio:false,fails:0,until:0,q:v.q,ah:await hashPin(ans,salt+'a'),enc:await encPin(v.pin,ans,salt)};saveLock();toast('PIN saved');});
 }
 function pinRemove(){
   openForm('Remove PIN',[{k:'old',label:'Enter current PIN',type:'password'}],{},async v=>{
@@ -460,8 +498,8 @@ function pinRemove(){
 }
 async function bioToggle(){
   if(lock.bio){lock.bio=false;saveLock();toast('Fingerprint / face turned off');return;}
-  if(!(await bioOk())){toast('Fingerprint / face is not available here. Set it up in phone settings, or use the installed app.');return;}
-  if(await bioAuth()){lock.bio=true;saveLock();toast('Fingerprint / face turned on');}
+  const c=await bioOk();if(!c.ok){toast(c.why);return;}
+  const r=await bioAuth();if(r.ok){lock.bio=true;saveLock();toast('Fingerprint / face turned on');}else toast('Not turned on: '+r.why);
 }
 function openSecurity(){
   closeDrawer();let close;

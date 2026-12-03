@@ -34,3 +34,8 @@ Open the failed run in the Actions tab, copy the red error text and send it to C
 - If the build fails at `npm install` on the biometric package, send the error text to Claude.
 - The PIN is stored only on the phone and is not part of backups. If it is forgotten, reinstall
   the app and use Restore with the latest backup file.
+
+## Version 1.2.1 changes
+- Forgot PIN now works (it was hidden behind the lock screen). It asks the secret question and then shows the PIN or lets you set a new one.
+- Fingerprint / face: the app now asks the phone for the permission and shows the exact reason if it cannot turn on.
+- New icon: long-shot apartments, elbows and wrists together, palms up in a bowl shape holding the gear.
