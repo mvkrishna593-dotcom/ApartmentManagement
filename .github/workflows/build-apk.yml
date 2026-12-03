@@ -46,6 +46,7 @@ jobs:
       - name: Install and create Android project
         run: |
           npm install
+          npm run build:native
           npx cap add android
           M=android/app/src/main/AndroidManifest.xml
           grep -q USE_BIOMETRIC "$M" || sed -i 's#</manifest>#    <uses-permission android:name="android.permission.USE_BIOMETRIC" />\n    <uses-permission android:name="android.permission.USE_FINGERPRINT" />\n</manifest>#' "$M"
@@ -71,14 +72,14 @@ jobs:
           "$BT/zipalign" -p -f 4 "$UNSIGNED" aligned.apk
           "$BT/apksigner" sign --ks release.jks --ks-key-alias "$KEY_ALIAS" \
             --ks-pass env:KEYSTORE_PASSWORD --key-pass env:KEYSTORE_PASSWORD \
-            --out "ApartmentMaintenance-${VERSION}.apk" aligned.apk
-          "$BT/apksigner" verify "ApartmentMaintenance-${VERSION}.apk"
+            --out "Apt-Maint-${VERSION}.apk" aligned.apk
+          "$BT/apksigner" verify "Apt-Maint-${VERSION}.apk"
           rm -f release.jks
 
       - uses: actions/upload-artifact@v4
         with:
-          name: ApartmentMaintenance-${{ env.VERSION }}
-          path: ApartmentMaintenance-${{ env.VERSION }}.apk
+          name: Apt-Maint-${{ env.VERSION }}
+          path: Apt-Maint-${{ env.VERSION }}.apk
 
       - name: Publish release
         uses: softprops/action-gh-release@v2
@@ -88,4 +89,4 @@ jobs:
           target_commitish: ${{ github.sha }}
           generate_release_notes: true
           make_latest: true
-          files: ApartmentMaintenance-${{ env.VERSION }}.apk
+          files: Apt-Maint-${{ env.VERSION }}.apk
